@@ -1,167 +1,103 @@
-# 🏏 CricketQL
+# CricketQL
 
-**CricketQL** is a **Natural Language → SQL** system that lets users query T20 World Cup cricket statistics using plain English.
+Ask a cricket question in plain English and get an answer from a real database.
 
-Unlike LLM-only chat systems, CricketQL executes queries against a **real PostgreSQL database** with validation, safety guardrails, and intelligent caching — ensuring **accurate, deterministic results** instead of hallucinated answers.
+CricketQL is an LLM agent built with LangGraph and Django. It looks at the database schema, writes the SQL, runs it on PostgreSQL and explains the result. It remembers the conversation, so follow-up questions work.
 
----
+There is no hosted demo at the moment. You can run it locally with the steps below.
 
-## 🧠 Architecture Overview
+## What you can ask
 
-```
-User Query
-     ↓
-Normalization + Feature Extraction (metric + table + player name)
-     ↓
-     ├── Player detected → SQL built in Python instantly (no LLM call)
-     │
-     └── No player → Redis cache check
-                          ↓
-                    Cache hit  → reuse cached SQL template
-                          ↓
-                    Cache miss → LLM generates SQL → cached for future use
-     ↓
-Validation Layer (SELECT-only enforcement, guardrails)
-     ↓
-PostgreSQL execution → structured results returned
-```
+- Who has scored the most runs?
+- What is Virat Kohli's strike rate?
+- Best economy rate among bowlers with at least 50 wickets?
+- Which wicketkeeper has the most stumpings?
 
-The key insight: since metric and table are already extracted from the query, player-specific SQL can be built deterministically in Python — the LLM is only called when genuinely needed for complex ranking or aggregation queries, and its output is cached in Redis so subsequent similar queries never hit the LLM again.
+The data covers T20 Internationals from 2005 to 2019. It has career totals for 2,006 players in three tables: batting, bowling and fielding.
 
----
+## How it works
 
-## 🔄 Query Flow
+1. The browser sends the question to a Django endpoint.
+2. Redis is checked for a saved answer to the same question.
+3. If there is none, a LangGraph agent takes over. It has four SQL tools: list the tables, read their schema, check a query and run a query.
+4. The model decides which tools to call, reads the rows that come back and writes the answer.
+5. The answer is streamed to the browser as it is written, then saved in Redis for an hour.
 
-1. User submits a natural language question
-2. Query is normalized — metric, table, and player name extracted using dictionary matching and fuzzy name resolution against the actual database
-3. If player detected → SQL built instantly in Python using extracted features, zero LLM calls
-4. If no player → Redis cache checked using `(table, metric)` as key
-5. Cache miss → LLM generates SQL with table/schema context injected → result cached
-6. SQL validated (SELECT-only enforcement)
-7. PostgreSQL executes query, structured JSON returned to UI
-8. If no data found and fallback enabled → external LLM answers from general knowledge with a clear disclaimer
+| Part | Built with |
+| --- | --- |
+| Agent | LangGraph, LangChain `SQLDatabaseToolkit` |
+| Model | `openai/gpt-oss-120b` on Groq |
+| Backend | Python, Django, server-sent events |
+| Data | PostgreSQL |
+| Cache | Redis |
 
----
+The main files are `text2query/core/tools/agent.py` (the agent) and `text2query/core/views.py` (caching and streaming).
 
-## ✨ Features
+## Run it locally
 
-- Natural language → SQL translation scoped to T20 World Cup statistics
-- Feature extraction pipeline — metric, table, and player name resolved before LLM is involved
-- Fuzzy player name matching against live database records — handles nicknames and partial names
-- Redis-based SQL template caching — LLM only called on genuinely new query types
-- Python SQL builder for player queries — deterministic, fast, free
-- Safe SQL execution — read-only SELECT enforcement
-- Schema-aware LLM prompting — table name, column name, and schema injected per query
-- Graceful handling of unsupported queries (year-specific, IPL, non-cricket)
-- Optional fallback LLM for queries outside the database scope
-- Containerized multi-service architecture via Docker Compose
+You need Python 3.12 or newer, PostgreSQL and a [Groq API key](https://console.groq.com/keys).
 
----
-
-## 💬 Example Queries
-
-| Query | Behaviour |
-|-------|-----------|
-| `Virat Kohli batting average` | Template SQL, player filter |
-| `Top 10 players by runs` | LLM generated SQL, cached |
-| `Malinga bowling economy` | Template SQL, player filter |
-| `Most wickets in T20 World Cup` | LLM generated SQL, cached |
-| `Dhoni dismissals per innings` | Template SQL, player filter |
-| `Kohli runs in 2019` | Returns: not in the data |
-| `IPL top scorers` | Returns: not in the data |
-
----
-
-## ⚙️ Tech Stack
-
-- **Backend** — Python, Django
-- **Database** — PostgreSQL
-- **Caching** — Redis
-- **LLM** — Groq API
-- **Frontend** — HTML / CSS / JavaScript
-- **Infrastructure** — Docker, Docker Compose
-
----
-
-## 🚀 One-Command Setup (Recommended)
+**1. Install**
 
 ```bash
-docker compose up
-```
-
-This automatically starts:
-
-- Django API server
-- PostgreSQL database
-- Redis caching layer
-- Database migrations
-- Automatic dataset loading
-
-No manual installation of Python, PostgreSQL, or Redis required.
-
-Open in browser: `http://localhost:8000`
-
----
-
-## 🛠 Manual Setup
-
-**1. Clone the repository**
-```bash
-git clone <repo-url>
-cd cricketql
-```
-
-**2. Create a `.env` file**
-```
-PRIMARY_API_KEY=your_groq_api_key
-FALLBACK_API_KEY=your_fallback_api_key
-```
-
-**3. Install dependencies**
-```bash
+git clone https://github.com/Kunwarshub/CricketQL.git
+cd CricketQL/text2query
+python -m venv venv
+source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-**4. Configure PostgreSQL**
+**2. Create the database**
 
-Update database credentials in `settings.py`.
-
-**5. Start Redis**
-```bash
-docker run -d -p 6379:6379 redis
+```sql
+CREATE DATABASE cricketdb;
 ```
 
-**6. Run migrations**
+**3. Add a `.env` file** in the `text2query` folder:
+
+```
+PRIMARY_API_KEY=your_groq_api_key
+FALLBACK_API_KEY=unused
+DATABASE_URL=postgresql://postgres:your_password@localhost:5432/cricketdb
+DB_URL=postgresql://cricketql_reader:choose_a_password@localhost:5432/cricketdb
+```
+
+Django uses `DATABASE_URL`. The agent uses `DB_URL`, which should be a user that can only read. `FALLBACK_API_KEY` is not used right now, but the settings file expects it to exist.
+
+Caching is optional. To turn it on, set `REDIS_URL` to a Redis address that uses TLS (`rediss://`), such as a free Upstash database.
+
+**4. Create the tables and load the data**
+
+The data loader is in an earlier commit, so the first command brings it back:
+
 ```bash
+git checkout 5888f8b~1 -- core/management/commands/load_data.py
 python manage.py migrate
-```
-
-**7. Load dataset**
-```bash
 python manage.py load_data
 ```
 
-**8. Start server**
+**5. Create the agent's read-only user**, connected to `cricketdb`:
+
+```sql
+CREATE ROLE cricketql_reader LOGIN PASSWORD 'choose_a_password';
+GRANT SELECT ON core_batting, core_bowling, core_fielding TO cricketql_reader;
+```
+
+Do not skip this step. The model writes its own SQL, so the database has to be what stops it from changing data.
+
+**6. Start the app**
+
 ```bash
 python manage.py runserver
 ```
 
----
+Open [localhost:8000](http://localhost:8000).
 
-## ⚠️ Known Limitations
+## Limits
 
-- **No year-wise data** — database contains T20 World Cup career totals only. Year-specific or tournament-specific queries (IPL, BBL, PSL) are explicitly rejected.
-- **Player name spelling** — fuzzy matching uses a 0.9 similarity threshold. Significant typos may not resolve correctly, by design, to prevent false positive matches against common English words.
-- **Single metric queries only** — cross-table queries (e.g. all-rounder rankings combining batting + bowling stats) are not yet supported.
-- **T20 World Cup scope only** — general cricket questions outside this dataset are handled by the optional fallback LLM with a clear disclaimer.
-
----
-
-## Project Preview
-
-![App Screenshot 1](text2query/data/SS1.png)
-![App Screenshot 2](text2query/data/SS2.png)
-
----
-
-> ⚠️ This project uses demo cricket statistics data for educational purposes. API keys and credentials are not included.
+- Career totals only. It cannot answer questions about a single year, match or series.
+- No Test, ODI or IPL data, and nothing after 2019.
+- The model can still write a wrong query or misread a result.
+- It is built for one user at a time. Chat memory is shared between visitors and is lost when the server restarts.
+- The cache matches on the question text alone, so a repeated follow-up can return an answer from an earlier chat.
+- There are no automated tests yet.
