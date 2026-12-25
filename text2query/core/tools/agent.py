@@ -49,7 +49,18 @@ def get_agent():
     if _agent == None:
 
 
-        db = SQLDatabase.from_uri(os.getenv("DB_URL"), include_tables = ["core_batting", "core_bowling", "core_fielding"], sample_rows_in_table_info=1)
+        db = SQLDatabase.from_uri(
+            os.getenv("DB_URL"),
+            include_tables=["core_batting", "core_bowling", "core_fielding"],
+            sample_rows_in_table_info=1,
+            engine_args={
+                # Every query runs in a read-only transaction. This is a safety
+                # net: a database user that can only read is still stronger.
+                "execution_options": {"postgresql_readonly": True},
+                # Replace connections the host closed while the app was idle.
+                "pool_pre_ping": True,
+            },
+        )
 
 
         llm = ChatGroq(api_key=os.getenv("PRIMARY_API_KEY"), model="openai/gpt-oss-120b")

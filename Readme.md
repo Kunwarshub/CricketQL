@@ -4,7 +4,7 @@ Ask a cricket question in plain English and get an answer from a real database.
 
 CricketQL is an LLM agent built with LangGraph and Django. It looks at the database schema, writes the SQL, runs it on PostgreSQL and explains the result. It remembers the conversation, so follow-up questions work.
 
-There is no hosted demo at the moment. You can run it locally with the steps below.
+Try it at [cricketql.onrender.com](https://cricketql.onrender.com), or run it locally with the steps below.
 
 ## What you can ask
 
