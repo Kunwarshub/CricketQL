@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from core.management.commands.load_data import parse_hs
+from core import views
 from core.services import redis_check
 from core.tools import agent as agent_module
 
@@ -103,11 +104,28 @@ class ChatTests(SimpleTestCase):
 
 
 class HealthTests(SimpleTestCase):
-    # SimpleTestCase fails if a view queries the database.
-    def test_health_returns_200(self):
+    def setUp(self):
+        patcher = patch.object(views, "_last_db_ping", None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def check_health(self):
         res = Client().get("/health")
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), {"status": "ok"})
+
+    def test_pings_the_database_only_once_per_interval(self):
+        with patch.object(views, "Batting") as batting, patch.object(views.time, "monotonic") as clock:
+            first = batting.objects.values_list.return_value.first
+            for now, expected_pings in ((0, 1), (300, 1), (views.DB_PING_SECONDS, 2)):
+                clock.return_value = now
+                self.check_health()
+                self.assertEqual(first.call_count, expected_pings)
+
+    def test_returns_200_when_the_database_is_down(self):
+        # SimpleTestCase blocks database queries, so the ping raises here.
+        with self.assertLogs("core.views", "ERROR"):
+            self.check_health()
 
 
 class HighestScoreTests(SimpleTestCase):

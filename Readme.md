@@ -115,7 +115,7 @@ The app runs from `text2query/Dockerfile` or the `kunwarshub/nlptosql` image. Se
 
 Run `python manage.py migrate` against the database before starting a new version.
 
-`GET /health` returns `200` while the app is running. It does not check the database. On a free host that sleeps when idle, call it every few minutes to keep the app awake.
+`GET /health` returns `200` while the app is running, even if the database is down. On a free host that sleeps when idle, call it every few minutes to keep the app awake. It also reads one row from the database every 6 hours, because free database hosts can pause idle projects.
 
 ## Limits
 

@@ -1,15 +1,34 @@
 from django.http import StreamingHttpResponse, JsonResponse
 from .tools.agent import get_agent, clear_thread
-import json, logging, uuid
+import json, logging, time, uuid
 from django.views.decorators.csrf import csrf_exempt
 from django.shortcuts import render
 import hashlib
+from .models import Batting
 from .services.redis_check import set_cache, get_cache, get_redis
 
 logger = logging.getLogger(__name__)
 
+# Free database hosts pause a project that gets no queries for days.
+DB_PING_SECONDS = 6 * 60 * 60
+_last_db_ping = None
+
+def keep_database_awake():
+    """Read one row, at most once every DB_PING_SECONDS."""
+    global _last_db_ping
+    now = time.monotonic()
+    if _last_db_ping is not None and now - _last_db_ping < DB_PING_SECONDS:
+        return
+    _last_db_ping = now
+    try:
+        Batting.objects.values_list("id").first()
+        logger.info("database ping ok")
+    except Exception:
+        logger.exception("database ping failed")
+
 def health(request):
-    """Says the app is running. Skips the database so frequent pings stay cheap."""
+    """Says the app is running, even if the database is not."""
+    keep_database_awake()
     return JsonResponse({"status": "ok"})
 
 def landing(request):
@@ -39,8 +58,6 @@ def create_key(user_msg):
 
 @csrf_exempt
 def get_result(request):
-
-    import time
 
     start = time.time()
 
