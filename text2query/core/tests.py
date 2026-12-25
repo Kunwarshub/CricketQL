@@ -7,6 +7,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from core.management.commands.load_data import parse_hs
 from core.services import redis_check
 from core.tools import agent as agent_module
 
@@ -83,6 +84,14 @@ class ChatTests(SimpleTestCase):
         self.assertEqual(self.ask(client, "two"), ("one | two", False))
         self.ask(client, "three")
         self.assertEqual(len(self.cache), len(before) + 1)  # only "one" was added
+
+
+class HighestScoreTests(SimpleTestCase):
+    def test_parse_hs(self):
+        self.assertEqual(parse_hs("94*"), (94, True))
+        self.assertEqual(parse_hs("118"), (118, False))
+        self.assertEqual(parse_hs("0"), (0, False))
+        self.assertEqual(parse_hs(None), (None, None))
 
 
 class RedisUrlTests(SimpleTestCase):

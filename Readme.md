@@ -68,13 +68,12 @@ Caching is optional. To turn it on, set `REDIS_URL` to a Redis address, such as 
 
 **4. Create the tables and load the data**
 
-The data loader is in an earlier commit, so the first command brings it back:
-
 ```bash
-git checkout 5888f8b~1 -- core/management/commands/load_data.py
 python manage.py migrate
 python manage.py load_data
 ```
+
+If you already have a database from an older version, `migrate` alone is enough. It converts the highest scores for you.
 
 **5. Create the agent's read-only user**, connected to `cricketdb`:
 
@@ -99,4 +98,4 @@ Open [localhost:8000](http://localhost:8000).
 - No Test, ODI or IPL data, and nothing after 2019.
 - The model can still write a wrong query or misread a result.
 - Chat memory is kept in the server process, so it is lost on restart and only works with one worker process.
-- Automated tests cover sessions and caching only.
+- Automated tests cover sessions, caching and score parsing, not the answers the model gives.
