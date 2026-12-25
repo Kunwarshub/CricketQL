@@ -79,28 +79,6 @@
 
   .nav-logo .rocket { font-size: 18px; }
 
-  .live-badge {
-    font-family: 'DM Mono', monospace;
-    font-size: 10px;
-    font-weight: 500;
-    color: var(--green);
-    background: rgba(74, 222, 128, 0.1);
-    border: 1px solid rgba(74, 222, 128, 0.2);
-    padding: 2px 8px;
-    border-radius: 20px;
-    letter-spacing: 0.05em;
-  }
-
-  .live-badge::before {
-    content: '● ';
-    animation: pulse 2s infinite;
-  }
-
-  @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.3; }
-  }
-
   .nav-links {
     display: flex;
     align-items: center;
@@ -614,7 +592,7 @@
   <div class="hero-glow"></div>
   <div class="hero-tag">Powered by LangGraph + LangChain</div>
   <h1 class="hero-title">Ask cricket.<br><em>Get answers.</em></h1>
-  <p class="hero-subtitle">An AI agent that turns plain English questions into live cricket statistics. No SQL. No filters. Just ask.</p>
+  <p class="hero-subtitle">An AI agent that turns plain English questions into T20 International career stats. No SQL. No filters. Just ask.</p>
   <div class="hero-actions">
     <a href="/chat" class="btn-primary">
       <span>Try CricketQL</span>
@@ -634,25 +612,24 @@
           <div class="dot dot-y"></div>
           <div class="dot dot-g"></div>
         </div>
-        <div class="demo-url">cricketql.onrender.com</div>
-        <div class="live-badge">live</div>
+        <div class="demo-url">Example chat</div>
       </div>
       <div class="demo-body">
         <div class="demo-msg user">
           <div class="label">You</div>
-          <div class="text">Who has the most test centuries in cricket history?</div>
+          <div class="text">Who has scored the most runs?</div>
         </div>
         <div class="demo-msg">
           <div class="label">CricketQL</div>
-          <div class="text">Sachin Tendulkar leads with 51 Test centuries, followed by Jacques Kallis with 45 and Ricky Ponting with 41. Tendulkar's record spans 24 years of international cricket from 1989 to 2013.</div>
+          <div class="text">It's a tie. Virat Kohli and Rohit Sharma both have 2,633 T20I runs. Kohli got there in 70 innings and Rohit in 96.</div>
         </div>
         <div class="demo-msg user">
           <div class="label">You</div>
-          <div class="text">What about in ODIs?</div>
+          <div class="text">Which of them has the better strike rate?</div>
         </div>
         <div class="demo-msg">
           <div class="label">CricketQL</div>
-          <div class="text">In ODIs, Sachin Tendulkar again leads with 49 centuries. The agent remembered your context — no need to repeat yourself.</div>
+          <div class="text">Rohit Sharma, but only just: 138.21 to Kohli's 138.07.</div>
         </div>
       </div>
     </div>
@@ -671,8 +648,8 @@
       <div class="stat-label">LangGraph Agent</div>
     </div>
     <div class="stat-item">
-      <div class="stat-number">AWS</div>
-      <div class="stat-label">Production deployed</div>
+      <div class="stat-number">2,006</div>
+      <div class="stat-label">T20I players, 2005–2019</div>
     </div>
   </div>
 </div>
@@ -688,7 +665,7 @@
       <div class="step-num">01</div>
       <span class="step-icon">💬</span>
       <div class="step-title">Natural Language Input</div>
-      <div class="step-desc">You type any cricket question in plain English. No syntax, no filters, no dropdown menus.</div>
+      <div class="step-desc">You ask about T20I batting, bowling or fielding in plain English. No syntax, no filters, no dropdown menus.</div>
       <span class="step-tag">User Query</span>
     </div>
     <div class="arch-step">
@@ -708,8 +685,8 @@
     <div class="arch-step">
       <div class="step-num">04</div>
       <span class="step-icon">📊</span>
-      <div class="step-title">Live Results</div>
-      <div class="step-desc">Real data from a live PostgreSQL database. NULL filtering and deterministic ordering enforced at the prompt level.</div>
+      <div class="step-title">Real Results</div>
+      <div class="step-desc">Answers come from rows in a PostgreSQL database. NULL filtering and deterministic ordering enforced at the prompt level.</div>
       <span class="step-tag">PostgreSQL</span>
     </div>
   </div>
@@ -728,17 +705,17 @@
     <div class="stack-card">
       <div class="stack-card-icon">🗄️</div>
       <div class="stack-card-title">PostgreSQL</div>
-      <div class="stack-card-desc">Live relational database with batting, bowling, and fielding tables spanning decades of cricket data.</div>
+      <div class="stack-card-desc">Relational database with batting, bowling, and fielding tables of T20I career totals from 2005 to 2019.</div>
     </div>
     <div class="stack-card">
       <div class="stack-card-icon">🐍</div>
       <div class="stack-card-title">Django + Python</div>
-      <div class="stack-card-desc">Production-grade backend serving the agent API and chat interface with clean session management.</div>
+      <div class="stack-card-desc">Backend serving the agent API and chat interface with clean session management.</div>
     </div>
     <div class="stack-card">
-      <div class="stack-card-icon">☁️</div>
-      <div class="stack-card-title">AWS EC2</div>
-      <div class="stack-card-desc">Deployed on AWS EC2 with Docker Compose for reproducible, production-ready infrastructure.</div>
+      <div class="stack-card-icon">🗃️</div>
+      <div class="stack-card-title">Redis</div>
+      <div class="stack-card-desc">Optional cache that saves answers to first questions for an hour, so repeats skip the model.</div>
     </div>
     <div class="stack-card">
       <div class="stack-card-icon">⚡</div>
@@ -748,7 +725,7 @@
     <div class="stack-card">
       <div class="stack-card-icon">🐳</div>
       <div class="stack-card-title">Docker</div>
-      <div class="stack-card-desc">Fully containerized deployment ensuring consistent environments from local development to production.</div>
+      <div class="stack-card-desc">Runs in a container, so the app behaves the same on your machine as on a server.</div>
     </div>
   </div>
 </section>
@@ -772,7 +749,7 @@
   <div class="cta-glow"></div>
   <div class="section-tag">Ready?</div>
   <h2 class="section-title">Ask your first question.</h2>
-  <p class="section-sub">No signup. No setup. Just cricket questions answered instantly.</p>
+  <p class="section-sub">No signup. Just ask about T20 International careers.</p>
   <div class="cta-actions">
     <a href="/chat" class="btn-primary">Open CricketQL →</a>
     <a href="https://github.com/Kunwarshub/CricketQL" target="_blank" class="btn-secondary">⌥ View Source</a>
