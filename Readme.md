@@ -56,6 +56,7 @@ CREATE DATABASE cricketdb;
 **3. Add a `.env` file** in the `text2query` folder:
 
 ```
+DEBUG=True
 PRIMARY_API_KEY=your_groq_api_key
 FALLBACK_API_KEY=unused
 DATABASE_URL=postgresql://postgres:your_password@localhost:5432/cricketdb
@@ -63,6 +64,12 @@ DB_URL=postgresql://cricketql_reader:choose_a_password@localhost:5432/cricketdb
 ```
 
 Django uses `DATABASE_URL`. The agent uses `DB_URL`, which should be a user that can only read. `FALLBACK_API_KEY` is not used right now, but the settings file expects it to exist.
+
+`DEBUG=True` is for your own machine only. On a server, leave it out and set `ALLOWED_HOSTS` to your domain and `SECRET_KEY` to a long random value. This makes one:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(50))"
+```
 
 Caching is optional. To turn it on, set `REDIS_URL` to a Redis address, such as `redis://localhost:6379` or a free Upstash database (`rediss://`).
 

@@ -1,0 +1,11 @@
+# Must stay next to the Dockerfile: Docker only reads it from the build folder.
+**/.env
+**/.env.*
+**/venv/
+**/.venv/
+**/env/
+**/__pycache__/
+**/*.pyc
+**/.git
+**/.gitignore
+**/.vscode/
