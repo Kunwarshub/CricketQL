@@ -99,6 +99,24 @@ python manage.py runserver
 
 Open [localhost:8000](http://localhost:8000).
 
+## Deploy it
+
+The app runs from `text2query/Dockerfile` or the `kunwarshub/nlptosql` image. Set these on the server:
+
+| Setting | Value |
+| --- | --- |
+| `SECRET_KEY` | A long random value. The app will not start without it. |
+| `ALLOWED_HOSTS` | Your domain, such as `cricketql.onrender.com` |
+| `PRIMARY_API_KEY` | Your Groq API key |
+| `FALLBACK_API_KEY` | Any value, such as `unused` |
+| `DATABASE_URL` | The database, with a user that can create tables |
+| `DB_URL` | The same database, with the read-only user |
+| `REDIS_URL` | Optional, for caching |
+
+Run `python manage.py migrate` against the database before starting a new version.
+
+`GET /health` returns `200` while the app is running. It does not check the database. On a free host that sleeps when idle, call it every few minutes to keep the app awake.
+
 ## Limits
 
 - Career totals only. It cannot answer questions about a single year, match or series.

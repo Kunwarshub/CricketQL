@@ -20,4 +20,6 @@ COPY . .
 
 EXPOSE 8000
 
-CMD ["gunicorn", "text2query.wsgi:application", "--bind", "0.0.0.0:8000"]
+# Keep one worker: chat memory lives inside the process. Threads let other
+# requests, such as health checks, through while an answer is streaming.
+CMD ["gunicorn", "text2query.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4"]
