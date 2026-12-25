@@ -105,4 +105,4 @@ Open [localhost:8000](http://localhost:8000).
 - No Test, ODI or IPL data, and nothing after 2019.
 - The model can still write a wrong query or misread a result.
 - Chat memory is kept in the server process, so it is lost on restart and only works with one worker process.
-- Automated tests cover sessions, caching and score parsing, not the answers the model gives.
+- Automated tests cover sessions, caching, agent failures and score parsing, not the answers the model gives.

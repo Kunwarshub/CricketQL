@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js" integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL" crossorigin="anonymous"></script>
   <title>CricketQL</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css"/>
   <style>
@@ -208,6 +209,43 @@
     // Start a fresh chat on page load. Messages wait for this to finish.
     const sessionReady = fetch('/clear-session').catch(() => {});
 
+    const ALLOWED_TAGS = [
+      'p', 'br', 'hr', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'a',
+      'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+      'table', 'thead', 'tbody', 'tr', 'th', 'td'
+    ];
+
+    // Answers are Markdown from a model, so never trust the HTML they produce.
+    function renderAnswer(el, text) {
+      if (window.marked && window.DOMPurify) {
+        el.innerHTML = DOMPurify.sanitize(marked.parse(text), {
+          ALLOWED_TAGS,
+          ALLOWED_ATTR: ['href', 'start', 'align']
+        });
+      } else {
+        el.textContent = text;
+      }
+    }
+
+    // Yields each server-sent event. One network chunk can hold several events
+    // or only part of one, so keep the unfinished part until the rest arrives.
+    async function* readEvents(body) {
+      const reader = body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop();
+        for (const event of events) {
+          if (event.startsWith('data: ')) yield event.slice(6);
+        }
+      }
+    }
+
     function addMessage(text, type) {
       const div = document.createElement('div');
       div.className = `msg ${type}`;
@@ -216,7 +254,7 @@
       label.textContent = type === 'user' ? 'You' : 'CricketQL';
       div.appendChild(label);
       const span = document.createElement('span');
-      if (text) span.innerHTML = marked.parse(text);
+      span.textContent = text;
       div.appendChild(span);
       messagesEl.appendChild(div);
       messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -262,43 +300,46 @@
           badge.className = 'cached-badge';
           badge.textContent = 'cached';
           labelEl.appendChild(badge);
-          span.innerHTML = marked.parse(data.response);
+          fullText = data.response;
+          renderAnswer(span, fullText);
         } else {
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
+          let finished = false;
 
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            const chunk = decoder.decode(value);
-            const lines = chunk.split('\n');
-
-            for (const line of lines) {
-              if (line.startsWith('data: ')) {
-                const data = line.slice(6);
-                if (data === '[DONE]') break;
-                try {
-                  const parsed = JSON.parse(data);
-                  if (parsed.status) {
-                      span.style.color = '#555';
-                      span.style.fontStyle = 'italic';
-                      span.textContent = parsed.status;
-                  } else if (parsed.token) {
-                      span.style.color = '';
-                      span.style.fontStyle = '';
-                      fullText += parsed.token;
-                      span.innerHTML = marked.parse(fullText);
-                  }
-                } catch {}
-              }
+          for await (const data of readEvents(res.body)) {
+            if (data === '[DONE]') {
+              finished = true;
+              break;
+            }
+            const event = JSON.parse(data);
+            if (event.error) throw new Error(event.error);
+            if (event.status) {
+              span.style.color = '#555';
+              span.style.fontStyle = 'italic';
+              span.textContent = event.status;
+            } else if (event.token) {
+              span.style.color = '';
+              span.style.fontStyle = '';
+              fullText += event.token;
+              renderAnswer(span, fullText);
             }
           }
+
+          if (!finished) throw new Error('The connection closed early');
+          if (!fullText) throw new Error('The answer was empty');
         }
 
       } catch (err) {
-        botDiv.remove();
-        errorEl.textContent = 'Something went wrong. Check the Django server.';
+        console.error(err);
+        if (fullText) {
+          // Keep what arrived, in case a status message had replaced it.
+          span.style.color = '';
+          span.style.fontStyle = '';
+          renderAnswer(span, fullText);
+          errorEl.textContent = 'The answer was cut off. Please ask again.';
+        } else {
+          botDiv.remove();
+          errorEl.textContent = 'Something went wrong. Please try again.';
+        }
         errorEl.style.display = 'block';
       } finally {
         sendBtn.disabled = false;

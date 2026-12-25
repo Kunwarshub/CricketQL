@@ -21,6 +21,8 @@ class EchoModel(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         seen = " | ".join(m.content for m in messages if m.type == "human")
+        if messages[-1].content == "fail":
+            raise RuntimeError("model is down")
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=seen))])
 
 
@@ -84,6 +86,20 @@ class ChatTests(SimpleTestCase):
         self.assertEqual(self.ask(client, "two"), ("one | two", False))
         self.ask(client, "three")
         self.assertEqual(len(self.cache), len(before) + 1)  # only "one" was added
+
+
+    def test_failure_is_reported_and_forgotten(self):
+        for earlier in ([], ["one"]):
+            with self.subTest(earlier=earlier):
+                client = Client()
+                for message in earlier:
+                    self.ask(client, message)
+                with self.assertLogs("core.views", "ERROR"):
+                    res = client.post("/home", json.dumps({"message": "fail"}), content_type="application/json")
+                    body = b"".join(res.streaming_content).decode()
+                self.assertEqual(body, 'data: {"error": "The agent failed"}\n\n')
+                self.assertEqual(self.ask(client, "two"), (" | ".join(earlier + ["two"]), False))
+                self.cache.clear()
 
 
 class HighestScoreTests(SimpleTestCase):

@@ -52,7 +52,8 @@ def get_result(request):
 
         # The cache key is the question text alone, so it is only safe for the
         # first question. Later ones can depend on what was said before.
-        is_first_message = not agent.get_state(config).values.get("messages")
+        previous = agent.get_state(config)
+        is_first_message = not previous.values.get("messages")
 
         cache_key = create_key(user_msg)
         cached = get_cache(cache_key) if is_first_message else None
@@ -73,24 +74,35 @@ def get_result(request):
             output_tokens = 0
             full_response = []
             
-            for chunk in agent.stream(
-                {"messages": [{"role": "user", "content": user_msg}]},
-                config=config,
-                stream_mode="messages"
-            ):
-                message,metadata = chunk
+            try:
+                for chunk in agent.stream(
+                    {"messages": [{"role": "user", "content": user_msg}]},
+                    config=config,
+                    stream_mode="messages"
+                ):
+                    message,metadata = chunk
 
-                if metadata.get("langgraph_node") == "tools":
-                    yield f"data: {json.dumps({'status': 'Querying database...'})}\n\n"
+                    if metadata.get("langgraph_node") == "tools":
+                        yield f"data: {json.dumps({'status': 'Querying database...'})}\n\n"
 
-                if hasattr(message, "usage_metadata") and message.usage_metadata:
-                    input_tokens = message.usage_metadata.get('input_tokens', 0)
-                    output_tokens = message.usage_metadata.get('output_tokens', 0)
+                    if hasattr(message, "usage_metadata") and message.usage_metadata:
+                        input_tokens = message.usage_metadata.get('input_tokens', 0)
+                        output_tokens = message.usage_metadata.get('output_tokens', 0)
 
-                if hasattr(message, 'content') and message.content:
-                    if metadata.get("langgraph_node") == "model":
-                        full_response.append(message.content)
-                        yield f"data: {json.dumps({'token': message.content})}\n\n"
+                    if hasattr(message, 'content') and message.content:
+                        if metadata.get("langgraph_node") == "model":
+                            full_response.append(message.content)
+                            yield f"data: {json.dumps({'token': message.content})}\n\n"
+            except Exception:
+                logger.exception("stream failed", extra={"thread_id": thread_id, "user_msg": user_msg})
+                # Forget the failed question. A half-finished tool call left in
+                # memory would make the model reject every later question.
+                if is_first_message:
+                    clear_thread(thread_id)
+                else:
+                    agent.update_state(previous.config, {"messages": []}, as_node="model")
+                yield f"data: {json.dumps({'error': 'The agent failed'})}\n\n"
+                return
 
             answer = "".join(full_response)
             if is_first_message and answer:
