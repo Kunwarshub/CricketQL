@@ -8,6 +8,10 @@ from .services.redis_check import set_cache, get_cache, get_redis
 
 logger = logging.getLogger(__name__)
 
+def health(request):
+    """Says the app is running. Skips the database so frequent pings stay cheap."""
+    return JsonResponse({"status": "ok"})
+
 def landing(request):
     return render(request, 'landing.html')
 

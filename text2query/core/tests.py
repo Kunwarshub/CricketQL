@@ -102,6 +102,14 @@ class ChatTests(SimpleTestCase):
                 self.cache.clear()
 
 
+class HealthTests(SimpleTestCase):
+    # SimpleTestCase fails if a view queries the database.
+    def test_health_returns_200(self):
+        res = Client().get("/health")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"status": "ok"})
+
+
 class HighestScoreTests(SimpleTestCase):
     def test_parse_hs(self):
         self.assertEqual(parse_hs("94*"), (94, True))
