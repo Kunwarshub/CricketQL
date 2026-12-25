@@ -6,10 +6,16 @@ _redis = None
 def get_redis():
     global _redis
 
+    REDIS_URL = os.getenv("REDIS_URL")
+    if not REDIS_URL:
+        return None  # caching is optional
+
     if _redis == None:
         try:
-            REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
-            _redis = redis.from_url(REDIS_URL, decode_responses=True, ssl_cert_reqs=None)
+            options = {"decode_responses": True, "socket_connect_timeout": 2, "socket_timeout": 2}
+            if REDIS_URL.startswith("rediss://"):
+                options["ssl_cert_reqs"] = None  # only TLS connections accept this
+            _redis = redis.from_url(REDIS_URL, **options)
             _redis.ping()
         except Exception as e:
             print(f"Redis connection error: {e}")
@@ -26,7 +32,7 @@ def get_cache(key):
 
     try:
         return r.get(key)
-    except redis.ConnectionError:
+    except redis.RedisError:
         return None
 
 

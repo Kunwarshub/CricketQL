@@ -18,10 +18,10 @@ The data covers T20 Internationals from 2005 to 2019. It has career totals for 2
 ## How it works
 
 1. The browser sends the question to a Django endpoint.
-2. Redis is checked for a saved answer to the same question.
+2. If it is the first question in the chat, Redis is checked for a saved answer to it.
 3. If there is none, a LangGraph agent takes over. It has four SQL tools: list the tables, read their schema, check a query and run a query.
 4. The model decides which tools to call, reads the rows that come back and writes the answer.
-5. The answer is streamed to the browser as it is written, then saved in Redis for an hour.
+5. The answer is streamed to the browser as it is written, and answers to first questions are saved in Redis for an hour.
 
 | Part | Built with |
 | --- | --- |
@@ -64,7 +64,7 @@ DB_URL=postgresql://cricketql_reader:choose_a_password@localhost:5432/cricketdb
 
 Django uses `DATABASE_URL`. The agent uses `DB_URL`, which should be a user that can only read. `FALLBACK_API_KEY` is not used right now, but the settings file expects it to exist.
 
-Caching is optional. To turn it on, set `REDIS_URL` to a Redis address that uses TLS (`rediss://`), such as a free Upstash database.
+Caching is optional. To turn it on, set `REDIS_URL` to a Redis address, such as `redis://localhost:6379` or a free Upstash database (`rediss://`).
 
 **4. Create the tables and load the data**
 
@@ -98,6 +98,5 @@ Open [localhost:8000](http://localhost:8000).
 - Career totals only. It cannot answer questions about a single year, match or series.
 - No Test, ODI or IPL data, and nothing after 2019.
 - The model can still write a wrong query or misread a result.
-- It is built for one user at a time. Chat memory is shared between visitors and is lost when the server restarts.
-- The cache matches on the question text alone, so a repeated follow-up can return an answer from an earlier chat.
-- There are no automated tests yet.
+- Chat memory is kept in the server process, so it is lost on restart and only works with one worker process.
+- Automated tests cover sessions and caching only.

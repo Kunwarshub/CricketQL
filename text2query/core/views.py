@@ -1,6 +1,6 @@
 from django.http import StreamingHttpResponse, JsonResponse
-from .tools.agent import get_agent
-import json, logging
+from .tools.agent import get_agent, clear_thread
+import json, logging, uuid
 from django.views.decorators.csrf import csrf_exempt
 from django.shortcuts import render
 import hashlib
@@ -14,8 +14,18 @@ def landing(request):
 def chat(request):
     return render(request, 'chat.html')
 
+def get_thread_id(request):
+    # Storing a value makes Django save the session and send the cookie.
+    # session_key can't be used here: it is None until the session is saved.
+    if "thread_id" not in request.session:
+        request.session["thread_id"] = str(uuid.uuid4())
+    return request.session["thread_id"]
+
 def clear_session(request):
-    request.session.flush()  # destroys and recreates session key
+    old_thread_id = request.session.pop("thread_id", None)
+    if old_thread_id:
+        clear_thread(old_thread_id)
+    get_thread_id(request)
     return JsonResponse({"status": "ok"})
 
 def create_key(user_msg):
@@ -36,13 +46,22 @@ def get_result(request):
         agent = get_agent()
         body = json.loads(request.body)
         user_msg = body.get("message")
-        session_id = request.session.session_key
+        thread_id = get_thread_id(request)
 
-        config = {"configurable" : {"thread_id": session_id}}
+        config = {"configurable" : {"thread_id": thread_id}}
+
+        # The cache key is the question text alone, so it is only safe for the
+        # first question. Later ones can depend on what was said before.
+        is_first_message = not agent.get_state(config).values.get("messages")
 
         cache_key = create_key(user_msg)
-        cached = get_cache(cache_key)
+        cached = get_cache(cache_key) if is_first_message else None
         if cached is not None:
+            # Record the exchange so follow-up questions have context.
+            agent.update_state(config, {"messages": [
+                {"role": "user", "content": user_msg},
+                {"role": "assistant", "content": cached},
+            ]}, as_node="model")
             return JsonResponse({
                 "response": cached
             })    
@@ -73,12 +92,14 @@ def get_result(request):
                         full_response.append(message.content)
                         yield f"data: {json.dumps({'token': message.content})}\n\n"
 
-            set_cache(cache_key, "".join(full_response) )
+            answer = "".join(full_response)
+            if is_first_message and answer:
+                set_cache(cache_key, answer)
             duration_ms = int((time.time()-start)*1000)
             logger.info("stream completed", extra={
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
-                "session_id": session_id,
+                "thread_id": thread_id,
                 "duration_ms": duration_ms,
                 "user_msg": user_msg,
                 "md5": cache_key,

@@ -9,6 +9,11 @@ from langchain_community.agent_toolkits import SQLDatabaseToolkit
 load_dotenv()
 
 _agent = None
+_memory = MemorySaver()
+
+def clear_thread(thread_id):
+    """Forget a conversation."""
+    _memory.delete_thread(thread_id)
 
 def get_agent():
     global _agent
@@ -23,9 +28,7 @@ def get_agent():
         toolkit = SQLDatabaseToolkit(db=db, llm=llm)
         tools = toolkit.get_tools()
 
-        memory = MemorySaver()
-
-        _agent = create_agent(model=llm, checkpointer=memory, tools=tools, system_prompt="""You are CricketQL, a cricket data assistant.
+        _agent = create_agent(model=llm, checkpointer=_memory, tools=tools, system_prompt="""You are CricketQL, a cricket data assistant.
 For greetings or non-data questions, respond immediately without using any tools.
 Only use tools when the user asks for specific cricket statistics or data.
 Always filter NULL values in queries.
