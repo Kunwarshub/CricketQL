@@ -7,7 +7,10 @@ from langgraph.checkpoint.memory import MemorySaver
 from dotenv import load_dotenv
 import os
 from langchain_community.utilities import SQLDatabase
-from langchain_community.agent_toolkits import SQLDatabaseToolkit
+from langchain_core.tools import tool
+from django.db import connection
+
+from core.models import Batting, Bowling, Fielding
 
 load_dotenv()
 
@@ -25,6 +28,9 @@ Finding players:
 - If several players match, use the initials and team to choose. If it is still unclear, ask which one the user means.
 - Some players have several teams, such as 'MS Chapman (HKG/NZ)', and a few have none: '()'. Filter by team with a regex: player_name ~ '[(/]NZ[/)]'.
 
+Tables (PostgreSQL):
+{tables}
+
 Columns that are easy to misread:
 - Put double quotes around column names with capital letters: "Runs", "HS", "Ave".
 - core_batting: "HS" is the highest score. "HS_not_out" is true if that innings was not out; show it with a star, such as 94*. "Cent" and "half_Cent" count hundreds and fifties. fours and sixes count boundaries.
@@ -34,11 +40,31 @@ Columns that are easy to misread:
 - span is a range of years that excludes its upper end. First year: lower(span). Last year: upper(span) - 1.
 
 Writing queries:
-- Only run SELECT queries.
+- The tables above are all there is, so write the query straight away.
+- Only run SELECT queries. Select only the columns you need, and at most 20 rows unless the user asks for more.
 - Always filter NULL values in the columns you rank or compare.
 - Always use ORDER BY when ranking.
 - Check for ties: use FETCH FIRST n ROWS WITH TIES instead of LIMIT n, and name everyone who is level.
 - When ranking by an average or rate ("Ave", "SR", "Econ", "DPI"), require a sensible minimum, such as 20 innings, unless the user gives one. Say which minimum you used."""
+
+MAX_RESULT_LENGTH = 4000
+
+def describe_table(model):
+    columns = ", ".join(
+        f'"{field.column}" {field.db_type(connection)}'
+        for field in model._meta.fields if not field.primary_key
+    )
+    return f"- {model._meta.db_table}: {columns}"
+
+def make_query_tool(db):
+    @tool
+    def sql_db_query(query: str) -> str:
+        """Run one PostgreSQL SELECT query and get the rows back. If it returns an error, fix the query and try again."""
+        result = str(db.run_no_throw(query))
+        if len(result) > MAX_RESULT_LENGTH:
+            result = result[:MAX_RESULT_LENGTH] + "... (cut off: too many rows. Use a filter, LIMIT or COUNT.)"
+        return result or "No rows found."
+    return sql_db_query
 
 _agent = None
 _memory = MemorySaver()
@@ -79,7 +105,6 @@ def get_agent():
         db = SQLDatabase.from_uri(
             os.getenv("DB_URL"),
             include_tables=["core_batting", "core_bowling", "core_fielding"],
-            sample_rows_in_table_info=1,
             engine_args={
                 # Every query runs in a read-only transaction. This is a safety
                 # net: a database user that can only read is still stronger.
@@ -92,9 +117,8 @@ def get_agent():
 
         llm = ChatGroq(api_key=os.getenv("PRIMARY_API_KEY"), model="openai/gpt-oss-120b")
 
-        toolkit = SQLDatabaseToolkit(db=db, llm=llm)
-        tools = toolkit.get_tools()
+        tables = "\n".join(describe_table(model) for model in (Batting, Bowling, Fielding))
 
-        _agent = create_agent(model=llm, checkpointer=_memory, tools=tools, system_prompt=SYSTEM_PROMPT)
+        _agent = create_agent(model=llm, checkpointer=_memory, tools=[make_query_tool(db)], system_prompt=SYSTEM_PROMPT.replace("{tables}", tables))
     
     return _agent

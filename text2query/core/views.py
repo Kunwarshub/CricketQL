@@ -138,7 +138,9 @@ def get_result(request):
                 remember = with_answer("".join(full_response))
         except Exception as error:
             logger.exception("stream failed", extra={"thread_id": thread_id, "user_msg": user_msg})
-            if isinstance(error, RateLimitError):
+            if isinstance(error, RateLimitError) and "per day" in str(error):
+                reason = "CricketQL has reached its daily limit. Please try again later."
+            elif isinstance(error, RateLimitError):
                 reason = "CricketQL is busy right now. Please wait a minute and try again."
             else:
                 reason = "Something went wrong. Please try again."

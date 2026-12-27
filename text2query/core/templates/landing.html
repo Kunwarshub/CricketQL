@@ -660,7 +660,7 @@
 <section class="section" id="how-it-works">
   <div class="section-tag">Architecture</div>
   <h2 class="section-title">How CricketQL works</h2>
-  <p class="section-sub">A LangGraph agent that introspects your database schema and autonomously generates, validates, and executes SQL queries.</p>
+  <p class="section-sub">A LangGraph agent that knows the database schema, writes its own SQL, runs it, and fixes its mistakes.</p>
 
   <div class="arch-flow">
     <div class="arch-step">
@@ -680,8 +680,8 @@
     <div class="arch-step">
       <div class="step-num">03</div>
       <span class="step-icon">🔧</span>
-      <div class="step-title">SQLDatabaseToolkit</div>
-      <div class="step-desc">Auto-introspects schema across batting, bowling, and fielding tables. Generates and executes validated SQL autonomously.</div>
+      <div class="step-title">SQL Query Tool</div>
+      <div class="step-desc">The agent writes SQL for the batting, bowling, and fielding tables and runs it read-only. If a query fails, it tries again.</div>
       <span class="step-tag">Tool Calling</span>
     </div>
     <div class="arch-step">

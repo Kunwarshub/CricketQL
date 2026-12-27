@@ -1,5 +1,5 @@
 import json
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from django.test import Client, SimpleTestCase, override_settings
@@ -11,6 +11,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 from core.management.commands.load_data import parse_hs
 from core import views
+from core.models import Batting
 from core.services import redis_check
 from core.tools import agent as agent_module
 
@@ -26,9 +27,9 @@ class EchoModel(BaseChatModel):
         seen = " | ".join(m.content for m in messages if m.type == "human")
         if messages[-1].content == "fail":
             raise RuntimeError("model is down")
-        if messages[-1].content == "busy":
+        if messages[-1].content in ("busy", "per day"):
             response = httpx.Response(429, request=httpx.Request("POST", "http://groq.test"))
-            raise RateLimitError("slow down", response=response, body=None)
+            raise RateLimitError(f"Limit reached: {messages[-1].content}", response=response, body=None)
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=seen))])
 
 
@@ -108,10 +109,11 @@ class ChatTests(SimpleTestCase):
                 self.cache.clear()
 
 
-    def test_rate_limit_asks_the_visitor_to_wait(self):
-        with self.assertLogs("core.views", "ERROR"):
-            res = Client().post("/home", json.dumps({"message": "busy"}), content_type="application/json")
-            self.assertIn("wait a minute", b"".join(res.streaming_content).decode())
+    def test_rate_limits_are_explained(self):
+        for message, expected in (("busy", "wait a minute"), ("per day", "daily limit")):
+            with self.subTest(message=message), self.assertLogs("core.views", "ERROR"):
+                res = Client().post("/home", json.dumps({"message": message}), content_type="application/json")
+                self.assertIn(expected, b"".join(res.streaming_content).decode())
 
     def test_bad_requests_are_rejected(self):
         client = Client()
@@ -173,6 +175,27 @@ class HealthTests(SimpleTestCase):
         # SimpleTestCase blocks database queries, so the ping raises here.
         with self.assertLogs("core.views", "ERROR"):
             self.check_health()
+
+
+class QueryToolTests(SimpleTestCase):
+    def run_tool(self, result):
+        db = Mock()
+        db.run_no_throw.return_value = result
+        return agent_module.make_query_tool(db).invoke("SELECT 1")
+
+    def test_results_are_passed_on(self):
+        self.assertEqual(self.run_tool("[(1,)]"), "[(1,)]")
+        self.assertEqual(self.run_tool(""), "No rows found.")
+
+    def test_huge_results_are_cut_off(self):
+        result = self.run_tool("x" * 100_000)
+        self.assertLess(len(result), agent_module.MAX_RESULT_LENGTH + 100)
+        self.assertIn("cut off", result)
+
+    def test_prompt_lists_every_column(self):
+        text = agent_module.describe_table(Batting)
+        self.assertIn('core_batting: "player_name"', text)
+        self.assertIn('"HS_not_out"', text)
 
 
 class HighestScoreTests(SimpleTestCase):

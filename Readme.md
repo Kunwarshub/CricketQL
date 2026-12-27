@@ -2,7 +2,7 @@
 
 Ask a cricket question in plain English and get an answer from a real database.
 
-CricketQL is an LLM agent built with LangGraph and Django. It looks at the database schema, writes the SQL, runs it on PostgreSQL and explains the result. It remembers the conversation, so follow-up questions work.
+CricketQL is an LLM agent built with LangGraph and Django. It knows the database schema, writes the SQL, runs it on PostgreSQL and explains the result. It remembers the conversation, so follow-up questions work.
 
 Try it at [cricketql.onrender.com](https://cricketql.onrender.com), or run it locally with the steps below.
 
@@ -19,13 +19,13 @@ The data covers T20 Internationals from 2005 to 2019. It has career totals for 2
 
 1. The browser sends the question to a Django endpoint.
 2. If it is the first question in the chat, Redis is checked for a saved answer to it.
-3. If there is none, a LangGraph agent takes over. It has four SQL tools: list the tables, read their schema, check a query and run a query.
-4. The model decides which tools to call, reads the rows that come back and writes the answer.
+3. If there is none, a LangGraph agent takes over. It is told the table layout up front and has one tool, which runs a read-only SQL query.
+4. The model writes a query, reads the rows that come back, tries again if there was an error, and writes the answer.
 5. The answer is streamed to the browser as it is written, and answers to first questions are saved in Redis for an hour.
 
 | Part | Built with |
 | --- | --- |
-| Agent | LangGraph, LangChain `SQLDatabaseToolkit` |
+| Agent | LangGraph, LangChain |
 | Model | `openai/gpt-oss-120b` on Groq |
 | Backend | Python, Django, server-sent events |
 | Data | PostgreSQL |
