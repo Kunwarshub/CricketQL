@@ -1,3 +1,6 @@
+from collections import OrderedDict
+from threading import Lock
+
 from langchain.agents import create_agent
 from langchain_groq import ChatGroq
 from langgraph.checkpoint.memory import MemorySaver
@@ -40,9 +43,33 @@ Writing queries:
 _agent = None
 _memory = MemorySaver()
 
-def clear_thread(thread_id):
+MAX_CHATS = 200     # oldest chats are forgotten first, to limit server memory
+MAX_MESSAGES = 20   # ten questions and their answers
+_chats = OrderedDict()
+_chats_lock = Lock()
+
+def clear_chat(thread_id):
     """Forget a conversation."""
+    with _chats_lock:
+        _chats.pop(thread_id, None)
     _memory.delete_thread(thread_id)
+
+def save_chat(agent, thread_id, messages):
+    """Make these messages the chat's whole memory.
+
+    Saving only questions and answers drops the tool calls and results behind
+    them. Those are large, and would be sent to the model again every time.
+    """
+    clear_chat(thread_id)
+    if not messages:
+        return
+    config = {"configurable": {"thread_id": thread_id}}
+    agent.update_state(config, {"messages": messages[-MAX_MESSAGES:]}, as_node="model")
+    with _chats_lock:
+        _chats[thread_id] = True
+        oldest = next(iter(_chats)) if len(_chats) > MAX_CHATS else None
+    if oldest:
+        clear_chat(oldest)
 
 def get_agent():
     global _agent

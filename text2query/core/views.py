@@ -1,7 +1,9 @@
 from django.http import StreamingHttpResponse, JsonResponse
-from .tools.agent import get_agent, clear_thread
+from .tools.agent import get_agent, clear_chat, save_chat
 import json, logging, time, uuid
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+from groq import RateLimitError
 from django.shortcuts import render
 import hashlib
 from .models import Batting
@@ -47,7 +49,7 @@ def get_thread_id(request):
 def clear_session(request):
     old_thread_id = request.session.pop("thread_id", None)
     if old_thread_id:
-        clear_thread(old_thread_id)
+        clear_chat(old_thread_id)
     get_thread_id(request)
     return JsonResponse({"status": "ok"})
 
@@ -56,87 +58,109 @@ def create_key(user_msg):
     hashed = hashlib.md5(msg_normalized.encode()).hexdigest()
     return hashed
 
+MAX_QUESTION_LENGTH = 500
+
+def read_question(request):
+    """Return the question as text, or None if the request does not hold one."""
+    try:
+        message = json.loads(request.body).get("message")
+    except (ValueError, AttributeError):
+        return None
+    return message.strip() if isinstance(message, str) else None
+
 @csrf_exempt
+@require_POST
 def get_result(request):
 
     start = time.time()
 
     logger.info("redis status", extra={"redis_available": get_redis() is not None})
-    if request.method == "POST":
+    user_msg = read_question(request)
+    if not user_msg:
+        return JsonResponse({"error": "Send a question."}, status=400)
+    if len(user_msg) > MAX_QUESTION_LENGTH:
+        return JsonResponse({"error": f"Keep questions under {MAX_QUESTION_LENGTH} characters."}, status=400)
 
-        agent = get_agent()
-        body = json.loads(request.body)
-        user_msg = body.get("message")
-        thread_id = get_thread_id(request)
+    agent = get_agent()
+    thread_id = get_thread_id(request)
 
-        config = {"configurable" : {"thread_id": thread_id}}
+    config = {"configurable" : {"thread_id": thread_id}}
 
-        # The cache key is the question text alone, so it is only safe for the
-        # first question. Later ones can depend on what was said before.
-        previous = agent.get_state(config)
-        is_first_message = not previous.values.get("messages")
+    # The cache key is the question text alone, so it is only safe for the
+    # first question. Later ones can depend on what was said before.
+    history = agent.get_state(config).values.get("messages", [])
+    is_first_message = not history
 
-        cache_key = create_key(user_msg)
-        cached = get_cache(cache_key) if is_first_message else None
-        if cached is not None:
-            # Record the exchange so follow-up questions have context.
-            agent.update_state(config, {"messages": [
-                {"role": "user", "content": user_msg},
-                {"role": "assistant", "content": cached},
-            ]}, as_node="model")
-            return JsonResponse({
-                "response": cached
-            })    
+    def with_answer(answer):
+        return history + [
+            {"role": "user", "content": user_msg},
+            {"role": "assistant", "content": answer},
+        ]
 
-        def stream():
+    cache_key = create_key(user_msg)
+    cached = get_cache(cache_key) if is_first_message else None
+    if cached is not None:
+        # Record the exchange so follow-up questions have context.
+        save_chat(agent, thread_id, with_answer(cached))
+        return JsonResponse({
+            "response": cached
+        })    
+
+    def stream():
 
 
-            input_tokens = 0
-            output_tokens = 0
-            full_response = []
-            
-            try:
-                for chunk in agent.stream(
-                    {"messages": [{"role": "user", "content": user_msg}]},
-                    config=config,
-                    stream_mode="messages"
-                ):
-                    message,metadata = chunk
+        input_tokens = 0
+        output_tokens = 0
+        full_response = []
+        remember = history  # until there is a full answer, forget the question
 
-                    if metadata.get("langgraph_node") == "tools":
-                        yield f"data: {json.dumps({'status': 'Querying database...'})}\n\n"
+        try:
+            for chunk in agent.stream(
+                {"messages": [{"role": "user", "content": user_msg}]},
+                config=config,
+                stream_mode="messages"
+            ):
+                message,metadata = chunk
 
-                    if hasattr(message, "usage_metadata") and message.usage_metadata:
-                        input_tokens = message.usage_metadata.get('input_tokens', 0)
-                        output_tokens = message.usage_metadata.get('output_tokens', 0)
+                if metadata.get("langgraph_node") == "tools":
+                    yield f"data: {json.dumps({'status': 'Querying database...'})}\n\n"
 
-                    if hasattr(message, 'content') and message.content:
-                        if metadata.get("langgraph_node") == "model":
-                            full_response.append(message.content)
-                            yield f"data: {json.dumps({'token': message.content})}\n\n"
-            except Exception:
-                logger.exception("stream failed", extra={"thread_id": thread_id, "user_msg": user_msg})
-                # Forget the failed question. A half-finished tool call left in
-                # memory would make the model reject every later question.
-                if is_first_message:
-                    clear_thread(thread_id)
-                else:
-                    agent.update_state(previous.config, {"messages": []}, as_node="model")
-                yield f"data: {json.dumps({'error': 'The agent failed'})}\n\n"
-                return
+                if hasattr(message, "usage_metadata") and message.usage_metadata:
+                    input_tokens = message.usage_metadata.get('input_tokens', 0)
+                    output_tokens = message.usage_metadata.get('output_tokens', 0)
 
-            answer = "".join(full_response)
-            if is_first_message and answer:
-                set_cache(cache_key, answer)
-            duration_ms = int((time.time()-start)*1000)
-            logger.info("stream completed", extra={
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "thread_id": thread_id,
-                "duration_ms": duration_ms,
-                "user_msg": user_msg,
-                "md5": cache_key,
-            })        
-            yield "data: [DONE]\n\n"
+                if hasattr(message, 'content') and message.content:
+                    if metadata.get("langgraph_node") == "model":
+                        full_response.append(message.content)
+                        yield f"data: {json.dumps({'token': message.content})}\n\n"
 
-        return StreamingHttpResponse(stream(), content_type="text/event-stream")
+            if full_response:
+                remember = with_answer("".join(full_response))
+        except Exception as error:
+            logger.exception("stream failed", extra={"thread_id": thread_id, "user_msg": user_msg})
+            if isinstance(error, RateLimitError):
+                reason = "CricketQL is busy right now. Please wait a minute and try again."
+            else:
+                reason = "Something went wrong. Please try again."
+            yield f"data: {json.dumps({'error': reason})}\n\n"
+            return
+        finally:
+            # Also runs if the visitor leaves early. A half-finished tool call
+            # left in memory would make the model reject every later question.
+            save_chat(agent, thread_id, remember)
+
+        answer = "".join(full_response)
+        if is_first_message and answer:
+            set_cache(cache_key, answer)
+        duration_ms = int((time.time()-start)*1000)
+        logger.info("stream completed", extra={
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "thread_id": thread_id,
+            "duration_ms": duration_ms,
+            "user_msg": user_msg,
+            "md5": cache_key,
+        })        
+        yield "data: [DONE]\n\n"
+
+    return StreamingHttpResponse(stream(), content_type="text/event-stream")

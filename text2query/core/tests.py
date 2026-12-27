@@ -1,7 +1,9 @@
 import json
 from unittest.mock import patch
 
+import httpx
 from django.test import Client, SimpleTestCase, override_settings
+from groq import RateLimitError
 from langchain.agents import create_agent
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
@@ -24,6 +26,9 @@ class EchoModel(BaseChatModel):
         seen = " | ".join(m.content for m in messages if m.type == "human")
         if messages[-1].content == "fail":
             raise RuntimeError("model is down")
+        if messages[-1].content == "busy":
+            response = httpx.Response(429, request=httpx.Request("POST", "http://groq.test"))
+            raise RateLimitError("slow down", response=response, body=None)
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=seen))])
 
 
@@ -98,9 +103,51 @@ class ChatTests(SimpleTestCase):
                 with self.assertLogs("core.views", "ERROR"):
                     res = client.post("/home", json.dumps({"message": "fail"}), content_type="application/json")
                     body = b"".join(res.streaming_content).decode()
-                self.assertEqual(body, 'data: {"error": "The agent failed"}\n\n')
+                self.assertEqual(body, 'data: {"error": "Something went wrong. Please try again."}\n\n')
                 self.assertEqual(self.ask(client, "two"), (" | ".join(earlier + ["two"]), False))
                 self.cache.clear()
+
+
+    def test_rate_limit_asks_the_visitor_to_wait(self):
+        with self.assertLogs("core.views", "ERROR"):
+            res = Client().post("/home", json.dumps({"message": "busy"}), content_type="application/json")
+            self.assertIn("wait a minute", b"".join(res.streaming_content).decode())
+
+    def test_bad_requests_are_rejected(self):
+        client = Client()
+        self.assertEqual(client.get("/home").status_code, 405)
+        too_long = json.dumps({"message": "a" * 501})
+        for body in ("", "{oops", "[1]", "{}", '{"message": null}', '{"message": 5}',
+                     '{"message": "  "}', b"\xff\xfe", too_long):
+            with self.subTest(body=body[:20]):
+                res = client.post("/home", body, content_type="application/json")
+                self.assertEqual(res.status_code, 400)
+
+
+    def test_memory_keeps_only_recent_questions_and_answers(self):
+        client = Client()
+        for number in range(12):
+            self.ask(client, f"q{number}")
+        config = {"configurable": {"thread_id": client.session["thread_id"]}}
+        messages = agent_module._memory.get(config)["channel_values"]["messages"]
+        self.assertEqual(len(messages), agent_module.MAX_MESSAGES)
+        self.assertEqual(messages[0].content, "q2")
+
+    def test_oldest_chat_is_forgotten_when_there_are_too_many(self):
+        with patch.object(agent_module, "MAX_CHATS", 2), patch.object(agent_module, "_chats", type(agent_module._chats)()):
+            clients = [Client() for _ in range(3)]
+            for client in clients:
+                self.ask(client, f"hello {id(client)}")
+            threads = [client.session["thread_id"] for client in clients]
+            self.assertEqual([t in agent_module._memory.storage for t in threads], [False, True, True])
+
+    def test_leaving_early_forgets_the_question(self):
+        client = Client()
+        self.ask(client, "one")
+        res = client.post("/home", json.dumps({"message": "two"}), content_type="application/json")
+        next(iter(res.streaming_content))
+        res.close()
+        self.assertEqual(self.ask(client, "three"), ("one | three", False))
 
 
 class HealthTests(SimpleTestCase):

@@ -6,6 +6,7 @@
   <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js" integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL" crossorigin="anonymous"></script>
   <title>CricketQL</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏏</text></svg>">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css"/>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -73,11 +74,12 @@
       border-radius: 12px;
       font-size: 14px;
       line-height: 1.65;
+      overflow-wrap: anywhere;
     }
 
     .msg .label {
       font-size: 11px;
-      color: #666;
+      color: #858585;
       margin-bottom: 4px;
       display: flex;
       align-items: center;
@@ -104,8 +106,8 @@
       border: 0.5px solid #2a2a2a;
     }
 
-    .msg.loading span {
-      color: #555;
+    .msg .status {
+      color: #858585;
       font-style: italic;
     }
 
@@ -132,7 +134,7 @@
     }
 
     #input:focus { border-color: #444; }
-    #input::placeholder { color: #555; }
+    #input::placeholder { color: #858585; }
 
     #send {
       padding: 0 16px;
@@ -174,29 +176,29 @@
   </style>
 </head>
 <body>
-  <div id="app">
+  <main id="app">
     <div id="header">
       <i class="ti ti-cricket" aria-hidden="true"></i>
       <h1>CricketQL</h1>
       <span id="status">live</span>
     </div>
 
-    <div id="messages">
+    <div id="messages" role="log" aria-label="Chat">
       <div class="msg bot">
         <div class="label">CricketQL</div>
         <span>Ask me about T20 International careers from 2005 to 2019: batting, bowling and fielding.</span>
       </div>
     </div>
 
-    <div id="error"></div>
+    <div id="error" role="alert"></div>
 
     <div id="input-area">
-      <textarea id="input" placeholder="e.g. who has the most career runs?"></textarea>
+      <textarea id="input" aria-label="Your question" maxlength="500" placeholder="e.g. who has the most career runs?"></textarea>
       <button id="send" onclick="sendMessage()">
         <i class="ti ti-send" aria-hidden="true"></i> Send
       </button>
     </div>
-  </div>
+  </main>
 
   <script>
     const messagesEl = document.getElementById('messages');
@@ -217,6 +219,7 @@
 
     // Answers are Markdown from a model, so never trust the HTML they produce.
     function renderAnswer(el, text) {
+      el.className = '';
       if (window.marked && window.DOMPurify) {
         el.innerHTML = DOMPurify.sanitize(marked.parse(text), {
           ALLOWED_TAGS,
@@ -268,9 +271,16 @@
       }
     });
 
+    // Follow the answer as it grows, unless the reader has scrolled up.
+    function followAnswer(update) {
+      const gap = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
+      update();
+      if (gap < 60) messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
     async function sendMessage() {
       const msg = inputEl.value.trim();
-      if (!msg) return;
+      if (!msg || sendBtn.disabled) return;
 
       inputEl.value = '';
       sendBtn.disabled = true;
@@ -281,6 +291,8 @@
       const span = botDiv.querySelector('span');
       const labelEl = botDiv.querySelector('.label');
       let fullText = '';
+      let serverError = '';
+      messagesEl.setAttribute('aria-busy', 'true');
 
       try {
         await sessionReady;
@@ -301,7 +313,7 @@
           badge.textContent = 'cached';
           labelEl.appendChild(badge);
           fullText = data.response;
-          renderAnswer(span, fullText);
+          followAnswer(() => renderAnswer(span, fullText));
         } else {
           let finished = false;
 
@@ -311,16 +323,16 @@
               break;
             }
             const event = JSON.parse(data);
-            if (event.error) throw new Error(event.error);
+            if (event.error) {
+              serverError = event.error;
+              throw new Error(event.error);
+            }
             if (event.status) {
-              span.style.color = '#555';
-              span.style.fontStyle = 'italic';
+              span.className = 'status';
               span.textContent = event.status;
             } else if (event.token) {
-              span.style.color = '';
-              span.style.fontStyle = '';
               fullText += event.token;
-              renderAnswer(span, fullText);
+              followAnswer(() => renderAnswer(span, fullText));
             }
           }
 
@@ -332,16 +344,15 @@
         console.error(err);
         if (fullText) {
           // Keep what arrived, in case a status message had replaced it.
-          span.style.color = '';
-          span.style.fontStyle = '';
           renderAnswer(span, fullText);
           errorEl.textContent = 'The answer was cut off. Please ask again.';
         } else {
           botDiv.remove();
-          errorEl.textContent = 'Something went wrong. Please try again.';
+          errorEl.textContent = serverError || 'Something went wrong. Please try again.';
         }
         errorEl.style.display = 'block';
       } finally {
+        messagesEl.removeAttribute('aria-busy');
         sendBtn.disabled = false;
         inputEl.focus();
       }

@@ -122,5 +122,5 @@ Run `python manage.py migrate` against the database before starting a new versio
 - Career totals only. It cannot answer questions about a single year, match or series.
 - No Test, ODI or IPL data, and nothing after 2019.
 - The model can still write a wrong query or misread a result.
-- Chat memory is kept in the server process, so it is lost on restart and only works with one worker process.
-- Automated tests cover sessions, caching, agent failures and score parsing, not the answers the model gives.
+- A chat remembers its last ten questions. This is kept in the server process, so it is lost on restart and only works with one worker process.
+- Automated tests cover sessions, caching, chat memory, bad requests, agent failures and score parsing, not the answers the model gives.

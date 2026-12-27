@@ -3,7 +3,6 @@ from django.conf import settings
 from django.db import transaction
 from psycopg2.extras import NumericRange
 from pathlib import Path
-from django.conf import settings
 
 DATA_DIR = Path(settings.BASE_DIR) / "data"
 
